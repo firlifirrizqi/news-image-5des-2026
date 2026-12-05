@@ -1,11 +1,13 @@
 """Entry point for the make.fun News Image 5 December 2026 bounty.
 
 Standard-library only. Copies the pre-built entry.png next to this
-file into $MAKEFUN_OUTPUT_DIR/entry.png, then verifies the copy's
-integrity by comparing the SHA-256 of the destination against the
-source; a mismatch fails loudly (non-zero exit) instead of leaving a
-corrupt output behind. No network, no clock, no randomness: two runs
-produce byte-identical output.
+file into $MAKEFUN_OUTPUT_DIR/entry.png ATOMICALLY: the copy is
+written to a temp file in the same directory, its SHA-256 is verified
+against the source, and only then is it renamed into place with
+os.replace — entry.png is never left half-written. A failed
+verification deletes the temp file and exits non-zero; no corrupt
+output is ever left behind. No network, no clock, no randomness: two
+runs produce byte-identical output.
 """
 
 import hashlib
@@ -32,18 +34,25 @@ def main():
     src = os.path.join(HERE, "entry.png")
     dst = os.path.join(out_dir, "entry.png")
     os.makedirs(out_dir, exist_ok=True)
-    shutil.copyfile(src, dst)
+    # Atomic copy: write to a temp file in the same directory, verify
+    # its sha256 against the source, then rename it into place with
+    # os.replace — entry.png is never left half-written.
+    tmp = os.path.join(out_dir, ".entry.png.tmp")
+    shutil.copyfile(src, tmp)
     src_hash = _sha256(src)
-    dst_hash = _sha256(dst)
-    if src_hash != dst_hash:
+    tmp_hash = _sha256(tmp)
+    if src_hash != tmp_hash:
         try:
-            os.remove(dst)
+            os.remove(tmp)
         except OSError:
             pass
         print("integrity check FAILED: copied entry.png does not match "
-              "the source (src sha256 %s, dst sha256 %s); corrupt "
-              "output removed" % (src_hash, dst_hash), file=sys.stderr)
+              "the source (src sha256 %s, tmp sha256 %s); corrupt "
+              "temp file removed, no entry.png written"
+              % (src_hash, tmp_hash), file=sys.stderr)
         return 1
+    os.replace(tmp, dst)
+    dst_hash = _sha256(dst)
     print("wrote %s (%d bytes, sha256 %s)"
           % (dst, os.path.getsize(dst), dst_hash))
     return 0
