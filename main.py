@@ -33,6 +33,22 @@ def main():
         return 1
     src = os.path.join(HERE, "entry.png")
     dst = os.path.join(out_dir, "entry.png")
+    # Fail-fast validation of the source BEFORE any copy: the file
+    # must exist, must not be empty, and must be a real PNG (magic
+    # bytes). A missing or corrupt source aborts with a clear error
+    # before anything is written to the output directory.
+    if not os.path.isfile(src):
+        print("source entry.png not found: %s" % src, file=sys.stderr)
+        return 1
+    if os.path.getsize(src) == 0:
+        print("source entry.png is empty: %s" % src, file=sys.stderr)
+        return 1
+    with open(src, "rb") as _f:
+        _magic = _f.read(8)
+    if _magic != b"\x89PNG\r\n\x1a\n":
+        print("source entry.png is not a PNG file: %s" % src,
+              file=sys.stderr)
+        return 1
     os.makedirs(out_dir, exist_ok=True)
     # Atomic copy: write to a temp file in the same directory, verify
     # its sha256 against the source, then rename it into place with
